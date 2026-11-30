@@ -39,6 +39,11 @@ class CustomScheduler:
                  engine: str = "aso", time_scale: float = 600.0, duration_scale: Optional[float] = None,
                  start_hour: float = 0.0):
         assert engine in ("aso", "legacy")
+        # Fail fast with a clear message (v2 bug: the ASO path never loaded the kubeconfig, which
+        # produced "No host specified" on every poll). is_cluster_reachable() loads it as a side effect.
+        if not k8s_deployer.is_cluster_reachable():
+            raise SystemExit("Kubernetes API not reachable. Start Docker Desktop, then check that "
+                             "`kubectl config current-context` prints kind-aso and `kubectl get nodes` works.")
         self.engine, self.seed = engine, seed
         self.time_scale = float(time_scale)
         self.duration_scale = float(duration_scale or time_scale)   # a pod running d wall-seconds lasts d*time_scale sim-seconds
@@ -62,7 +67,10 @@ class CustomScheduler:
         from src.layer1_infra.trace_loader import TraceLoader
         from src.layer4_digital_twin.runtime_model_v2 import RuntimeModelV2
         print("[CustomScheduler] Training runtime model v2 ...")
-        pods = scale_workloads(TraceLoader(csv).load_trace_batch(limit=n), self.duration_scale, "mixed")
+        # compression_factor=10 must match the benchmark and pod_submission. The loader default (100) floors
+        # nearly every duration at 5 s, which made the training target constant (RMSE 0, R2 1.0).
+        pods = scale_workloads(TraceLoader(csv).load_trace_batch(limit=n, compression_factor=10.0),
+                               self.duration_scale, "mixed")
         self.rtm = RuntimeModelV2(random_state=self.seed)
         self.rtm.train_time_split(pods, train_ratio=0.8)
         print(f"[CustomScheduler] runtime model: {self.rtm.get_metrics()}")
@@ -232,15 +240,20 @@ class CustomScheduler:
     def run_forever(self) -> None:
         print(f"[CustomScheduler] engine={self.engine}. Watching for Pending pods with schedulerName='{SCHEDULER_NAME}'...")
         handler = self._handle_aso if self.engine == "aso" else self._handle_legacy
+        last_err, delay = None, POLL_INTERVAL_SEC
         while True:
             try:
                 for k8s_pod in k8s_deployer.list_pending_unscheduled_pods(SCHEDULER_NAME):
                     handler(k8s_pod)
                 self._report_completions()
+                last_err, delay = None, POLL_INTERVAL_SEC
             except Exception as exc:
-                print(f"[CustomScheduler] Watch loop error (will retry): {exc}")
-                ev.emit("info", level="error", message=str(exc))
-            time.sleep(POLL_INTERVAL_SEC)
+                if str(exc) != last_err:                       # print/log each distinct error once, not every poll
+                    print(f"[CustomScheduler] Watch loop error (will retry with back-off): {exc}")
+                    ev.emit("info", level="error", message=str(exc))
+                    last_err = str(exc)
+                delay = min(delay * 2, 30.0)
+            time.sleep(delay)
 
 
 if __name__ == "__main__":

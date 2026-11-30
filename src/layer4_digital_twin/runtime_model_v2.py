@@ -61,6 +61,10 @@ class RuntimeModelV2:
         n_test = n - int(n * train_ratio)
         n_cal = max(10, int(0.15 * n))
         fit, cal, test = pods[: n - n_test - n_cal], pods[n - n_test - n_cal: n - n_test], pods[n - n_test:]
+        if float(np.ptp(self._y(pods))) < 1e-6:
+            raise ValueError("All workload durations are identical, so a runtime model cannot be trained. "
+                             "Check TraceLoader(compression_factor=...): the default 100 floors almost every "
+                             "duration at 5 s; this project uses 10.")
         self.model.fit(self._X(fit), self._y(fit))
         self.is_trained = True
         # conformal-style calibration of relative error on a block not used for fitting

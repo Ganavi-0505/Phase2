@@ -18,12 +18,14 @@ import requests
 
 from src.layer1_infra.kepler_emulator import PodEnergyMetrics
 
-# Kepler exposes several joule counters; sum the ones that exist for total energy.
-_JOULE_METRIC_NAMES = [
-    "kepler_container_joules_total",
-    "kepler_container_package_joules_total",
-    "kepler_container_dram_joules_total",
-]
+# Kepler exposes different counters depending on version.
+#   legacy (<= 0.10): kepler_container_joules_total is already the TOTAL of its components, so summing it with
+#                     the package/dram components double-counts.
+#   re-architected (>= 0.11): kepler_container_cpu_joules_total (CPU/package energy only).
+# We use the first TOTAL counter that exists; only if none exists do we sum the legacy components.
+_TOTAL_METRIC_NAMES = ["kepler_container_joules_total", "kepler_container_cpu_joules_total"]
+_COMPONENT_METRIC_NAMES = ["kepler_container_package_joules_total", "kepler_container_dram_joules_total"]
+_JOULE_METRIC_NAMES = _TOTAL_METRIC_NAMES + _COMPONENT_METRIC_NAMES
 
 
 def is_available(endpoint: str, timeout_sec: float = 2.0) -> bool:
@@ -92,11 +94,17 @@ class RealKeplerClient:
         text = resp.text
         total_joules = 0.0
         found_any = False
-        for metric_name in _JOULE_METRIC_NAMES:
+        for metric_name in _TOTAL_METRIC_NAMES:
             value = _parse_metric_value(text, metric_name, pod_name, namespace)
             if value is not None:
-                total_joules += value
-                found_any = True
+                total_joules, found_any = value, True
+                break
+        if not found_any:
+            for metric_name in _COMPONENT_METRIC_NAMES:
+                value = _parse_metric_value(text, metric_name, pod_name, namespace)
+                if value is not None:
+                    total_joules += value
+                    found_any = True
 
         if not found_any:
             return None
