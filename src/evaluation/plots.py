@@ -8,9 +8,11 @@ import pandas as pd
 
 ASO_MAIN = "ASO (proposed)"
 ABL = ["ASO (proposed)", "- no migration-cost model", "- no SLA gate", "- no uncertainty (point estimate)",
-       "- no temporal shifting", "- no spatial migration", "ASO, report gate (SLA<=0.80)"]
-BASE = ["Random", "Fastest node", "Greedy lowest-CI", "CI-gap threshold (100)",
-        "Spatio-temporal greedy (no overhead/risk model)", "ASO (proposed)"]
+       "- no temporal shifting", "- no spatial migration", "- no load awareness", "ASO, report gate (SLA<=0.80)"]
+BASE = ["Random", "K8s default (least-loaded)", "Fastest node", "Greedy lowest-CI", "CI-gap threshold (100)",
+        "Carbon-aware + load filter", "Spatio-temporal greedy (no overhead/risk model)", "ASO (proposed)"]
+SWEEP = ["ASO SLA limit 0.02", "ASO SLA limit 0.05", "ASO (proposed)", "ASO SLA limit 0.20", "ASO SLA limit 0.30",
+         "ASO SLA limit 0.50", "ASO, report gate (SLA<=0.80)"]
 
 
 def _scen(s):
@@ -80,3 +82,27 @@ def _plots_for_mode(s, runs, pdir, sfx):
     ax.set_xlabel("Job arrival hour"); ax.set_ylabel("ASO saving vs Stay (%)")
     ax.set_title(f"Time-of-day effect (duration scale x{runs.scale.max():g})"); ax.grid(alpha=.3)
     fig.tight_layout(); fig.savefig(pdir / f"saving_by_hour_{sfx}.png", dpi=160); plt.close(fig)
+
+    # 5. SLA-limit sweep: the carbon / SLA frontier (report it, do not just pick the best-looking threshold)
+    sw = s[s.scale > 1].groupby("policy")[["carbon_saving_pct", "extra_sla_violation_pct"]].mean().reindex(SWEEP).dropna()
+    if len(sw):
+        fig, ax = plt.subplots(figsize=(6.5, 4.5))
+        ax.plot(sw.extra_sla_violation_pct, sw.carbon_saving_pct, "-o")
+        for name, r in sw.iterrows():
+            ax.annotate(name.replace("ASO SLA limit ", "limit ").replace("ASO, report gate (SLA<=0.80)", "0.80 (report)"),
+                        (r.extra_sla_violation_pct, r.carbon_saving_pct), fontsize=7, xytext=(3, 3), textcoords="offset points")
+        ax.set_xlabel("Extra SLA violations vs Stay (pp)"); ax.set_ylabel("Carbon saving (%)")
+        ax.set_title("ASO: SLA-risk limit sweep"); ax.grid(alpha=.3)
+        fig.tight_layout(); fig.savefig(pdir / f"sla_sweep_{sfx}.png", dpi=160); plt.close(fig)
+
+    # 6. Reliability of the planner's SLA-risk estimate
+    cal_f = Path(pdir).parent / "risk_calibration.csv"
+    if cal_f.exists():
+        cal = pd.read_csv(cal_f)
+        if len(cal):
+            fig, ax = plt.subplots(figsize=(5, 4.5))
+            ax.plot([0, 0.3], [0, 0.3], "k--", lw=.8, label="perfect")
+            ax.scatter(cal.predicted_risk, cal.observed_violation_rate, s=20 + cal.n)
+            ax.set_xlabel("Predicted SLA risk"); ax.set_ylabel("Observed violation rate")
+            ax.set_title("Risk calibration of ASO decisions"); ax.legend(); ax.grid(alpha=.3)
+            fig.tight_layout(); fig.savefig(pdir / "risk_calibration.png", dpi=160); plt.close(fig)

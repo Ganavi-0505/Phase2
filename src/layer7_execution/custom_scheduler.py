@@ -37,7 +37,7 @@ MAX_DELAY_CYCLES = 3
 class CustomScheduler:
     def __init__(self, csv_path_for_gbr_training: str, train_batch_size: int = 500, seed: int = 42,
                  engine: str = "aso", time_scale: float = 600.0, duration_scale: Optional[float] = None,
-                 start_hour: float = 0.0):
+                 start_hour: float = 0.0, predictor: str = "v3", congestion: bool = True, profile: str = "default"):
         assert engine in ("aso", "legacy")
         # Fail fast with a clear message (v2 bug: the ASO path never loaded the kubeconfig, which
         # produced "No host specified" on every poll). is_cluster_reachable() loads it as a side effect.
@@ -45,6 +45,7 @@ class CustomScheduler:
             raise SystemExit("Kubernetes API not reachable. Start Docker Desktop, then check that "
                              "`kubectl config current-context` prints kind-aso and `kubectl get nodes` works.")
         self.engine, self.seed = engine, seed
+        self.predictor_name, self.congestion, self.profile = predictor, congestion, profile
         self.time_scale = float(time_scale)
         self.duration_scale = float(duration_scale or time_scale)   # a pod running d wall-seconds lasts d*time_scale sim-seconds
         self._t0, self._sim0 = time.time(), start_hour * 3600.0
@@ -66,15 +67,17 @@ class CustomScheduler:
         from src.evaluation.world import World, scale_workloads
         from src.layer1_infra.trace_loader import TraceLoader
         from src.layer4_digital_twin.runtime_model_v2 import RuntimeModelV2
-        print("[CustomScheduler] Training runtime model v2 ...")
+        from src.layer4_digital_twin.runtime_model_v3 import RuntimeModelV3
+        print(f"[CustomScheduler] Training runtime model {self.predictor_name} ...")
         # compression_factor=10 must match the benchmark and pod_submission. The loader default (100) floors
         # nearly every duration at 5 s, which made the training target constant (RMSE 0, R2 1.0).
         pods = scale_workloads(TraceLoader(csv).load_trace_batch(limit=n, compression_factor=10.0),
                                self.duration_scale, "mixed")
-        self.rtm = RuntimeModelV2(random_state=self.seed)
+        self.rtm = (RuntimeModelV3 if self.predictor_name == "v3" else RuntimeModelV2)(random_state=self.seed)
         self.rtm.train_time_split(pods, train_ratio=0.8)
         print(f"[CustomScheduler] runtime model: {self.rtm.get_metrics()}")
-        self.world = World(seed=self.seed)
+        # congestion=True: bound pods are registered as reservations so the planner sees real regional load
+        self.world = World(seed=self.seed, congestion=self.congestion, profile=self.profile)
         self.planner = ASOPolicy()
         self.planner_no_delay = ASOPolicy(use_temporal=False)
         self._scale_workloads = scale_workloads
@@ -133,6 +136,9 @@ class CustomScheduler:
         self._hold_until.pop(pod.pod_id, None)
         self._bound[k8s_pod.metadata.name] = dict(pod=pod, node_id=target.node_id, wall_bound=time.time(),
                                                    sim_bound=self.sim_time())
+        if self.engine == "aso":                       # reserve capacity so later decisions see this load
+            t0 = self.sim_time()
+            self.world.add_job(target.region, t0, t0 + pod.duration_sec * self.duration_scale)
         ev.emit("bind", pod_id=pod.pod_id, node_id=target.node_id, region=target.region, action=action,
                 sim_t=self.sim_time(), **extra)
         print(f"[CustomScheduler]   -> Bound {k8s_pod.metadata.name} to node {target.node_id}.")
@@ -148,7 +154,8 @@ class CustomScheduler:
         spod = self._scale_workloads([pod], self.duration_scale, "mixed")[0]
         t = self.sim_time()
         mean, std = self.rtm.predict(spod)
-        ctx = Ctx(spod, t, mean, std)
+        qlog = self.rtm.quantiles_log(spod) if hasattr(self.rtm, "quantiles_log") else None
+        ctx = Ctx(spod, t, mean, std, qlog)
         first = pod.pod_id not in self._delay_counts
         planner = self.planner if first else self.planner_no_delay   # at most one delay per pod
         d = planner.decide(self.world, ctx)
@@ -266,8 +273,12 @@ if __name__ == "__main__":
     p.add_argument("--duration-scale", type=float, default=None, help="pod duration multiplier (default: --time-scale)")
     p.add_argument("--start-hour", type=float, default=0.0)
     p.add_argument("--reset-log", action="store_true", help="clear results/live/events.jsonl first")
+    p.add_argument("--predictor", choices=["v2", "v3"], default="v3")
+    p.add_argument("--no-congestion", action="store_true", help="ignore regional load in decisions")
+    p.add_argument("--profile", choices=["default", "tradeoff"], default="default")
     a = p.parse_args()
     if a.reset_log:
         ev.reset()
     CustomScheduler(a.csv_path, a.train_batch_size, engine=a.engine, time_scale=a.time_scale,
-                    duration_scale=a.duration_scale, start_hour=a.start_hour).run_forever()
+                    duration_scale=a.duration_scale, start_hour=a.start_hour, predictor=a.predictor,
+                    congestion=not a.no_congestion, profile=a.profile).run_forever()

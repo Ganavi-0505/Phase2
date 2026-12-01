@@ -1,0 +1,32 @@
+{
+  "csv_path": "data/borg_traces_data.csv",
+  "synthetic": false,
+  "batch_size": 2000,
+  "jobs": 200,
+  "seeds": 5,
+  "scales": [
+    120.0,
+    720.0
+  ],
+  "slacks": [
+    "tight",
+    "mixed"
+  ],
+  "modes": [
+    "new"
+  ],
+  "mc": 300,
+  "predictor": "v3",
+  "suite": "core",
+  "profile": "tradeoff",
+  "congestion": true,
+  "slots_per_node": 8,
+  "carbon_csv": "data/carbon_hourly.csv",
+  "out": "results/benchmark_real_summer",
+  "world": {
+    "profile": "tradeoff",
+    "congestion": true,
+    "slots_per_node": 8,
+    "carbon_csv": "data/carbon_hourly.csv"
+  }
+}

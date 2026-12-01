@@ -19,7 +19,7 @@ import numpy as np
 from src.evaluation.policies import ASOPolicy, GreedyCIPolicy, StayPolicy, Ctx
 from src.evaluation.world import World, scale_workloads
 from src.layer1_infra.trace_loader import TraceLoader
-from src.layer4_digital_twin.runtime_model_v2 import RuntimeModelV2
+from src.layer4_digital_twin.runtime_model_v3 import RuntimeModelV3
 from src.layer7_execution import live_events as ev
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +37,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-reset", action="store_true")
     ap.add_argument("--mode", choices=["live", "new"], default="live")
+    ap.add_argument("--profile", choices=["default", "tradeoff"], default="default")
+    ap.add_argument("--congestion", action="store_true")
     a = ap.parse_args()
 
     csv = Path(a.csv_path)
@@ -49,11 +51,11 @@ def main():
     base = TraceLoader(str(csv)).load_trace_batch(limit=2000, compression_factor=10.0)
     pods = sorted(scale_workloads(base, a.duration_scale, "mixed"), key=lambda p: p.start_time_micro)
     cut = int(0.7 * len(pods))
-    model = RuntimeModelV2(random_state=42)
+    model = RuntimeModelV3(random_state=42)
     model.train_time_split(pods[:cut], train_ratio=0.8)
     test = pods[cut:]
 
-    world = World(seed=a.seed, migration_mode=a.mode)
+    world = World(seed=a.seed, migration_mode=a.mode, profile=a.profile, congestion=a.congestion)
     aso, greedy, stay = ASOPolicy(), GreedyCIPolicy(), StayPolicy()
     rng = np.random.default_rng(a.seed)
     if not a.no_reset:
@@ -76,14 +78,14 @@ def main():
                 pod = pod.__class__(**{**pod.__dict__, "pod_id": f"{pod.pod_id}-{n_sent}"})
                 t = sim_now()
                 mean, std = model.predict(pod)
-                ctx = Ctx(pod, t, mean, std)
+                ctx = Ctx(pod, t, mean, std, model.quantiles_log(pod))
                 src = world.node_by_id[pod.source_node]
                 d = aso.decide(world, ctx)
                 dst = world.node_by_id[d.node_id]
-                o_aso = world.realise(pod, src, dst, t, d.delay_sec)
-                o_stay = world.realise(pod, src, src, t, 0.0)
+                o_aso = world.realise(pod, src, dst, t, d.delay_sec)            # registers load (if congestion)
+                o_stay = world.realise(pod, src, src, t, 0.0, register=False)   # counterfactuals do not load the cluster
                 g = greedy.decide(world, ctx)
-                o_gr = world.realise(pod, src, world.node_by_id[g.node_id], t, 0.0)
+                o_gr = world.realise(pod, src, world.node_by_id[g.node_id], t, 0.0, register=False)
                 action = ("DELAY" if d.delay_sec > 0 else "MIGRATE" if dst.node_id != src.node_id else "START")
                 ev.emit("arrive", pod_id=pod.pod_id, source_node=src.node_id, sim_t=t, priority=pod.priority,
                         duration_s=pod.duration_sec, deadline_s=pod.sla_deadline_sec)

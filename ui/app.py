@@ -44,7 +44,8 @@ def need_results():
 
 page = st.sidebar.radio("Page", ["Overview", "Policy comparison", "Ablation & confidence sweep",
                                  "Break-even explorer", "Live what-if scheduler", "Live cluster",
-                                 "Optimizers (GA / PSO / NSGA-II)", "Carbon curves", "Legacy pipeline (v1)"])
+                                 "Optimizers (GA / PSO / NSGA-II)", "Diagnostics & calibration", "Carbon curves",
+                                 "Legacy pipeline (v1)"])
 st.sidebar.caption("Agentic AI-driven Sustainability Orchestrator (ASO)\n\nScale x1 = compressed trace durations; x120 / x720 are what-if job-length scenarios. Carbon intensity is simulated.")
 
 # ------------------------------------------------------------------ Overview
@@ -77,7 +78,7 @@ elif page == "Policy comparison":
     if s is None:
         need_results()
     mode = st.selectbox("Migration mode", sorted(s["mode"].unique()))
-    s = s[(s["mode"] == mode) & (~s.policy.str.startswith("- ")) & (~s.policy.str.contains("confidence|report gate"))]
+    s = s[(s["mode"] == mode) & (~s.policy.str.startswith("- ")) & (~s.policy.str.contains("confidence|report gate|SLA limit"))]
     s = s.assign(scenario=s.apply(lambda r: f"x{r.scale:g} / {r.slack}", axis=1))
     fig = px.bar(s, x="scenario", y="carbon_saving_pct", color="policy", barmode="group",
                  error_y=s.ci_hi - s.carbon_saving_pct, error_y_minus=s.carbon_saving_pct - s.ci_lo,
@@ -303,6 +304,50 @@ elif page == "Optimizers (GA / PSO / NSGA-II)":
     st.caption("All methods optimise the same objective with the same evaluation budget. When RAM capacity does not bind, "
                "placements are almost independent per pod, so a simple per-pod greedy search is already near-optimal; "
                "GA/NSGA-II earn their keep when capacity constraints interact.")
+
+# ------------------------------------------------------------- Diagnostics
+elif page == "Diagnostics & calibration":
+    import json
+    st.title("Diagnostics and calibration")
+    cfg = BENCH / "run_config.json"
+    if cfg.exists():
+        c = json.load(open(cfg))
+        st.caption(f"Run configuration: profile={c.get('profile')}, congestion={c.get('congestion')}, "
+                   f"predictor={c.get('predictor')}, jobs/seed={c.get('jobs')}, seeds={c.get('seeds')}, "
+                   f"carbon={'real CSV' if c.get('carbon_csv') else 'simulated curves'}")
+    pm = BENCH / "predictor_metrics.json"
+    if pm.exists():
+        d = json.load(open(pm))
+        rows = []
+        for scale, models in d.items():
+            for name, m in models.items():
+                rows.append(dict(scale=scale, model=name, MAE=m.get("mae"), R2=m.get("r2"), sigma_log=m.get("sigma_log"),
+                                 coverage_pct=m.get("interval_coverage_pct"), interval_width_log=m.get("mean_interval_width_log")))
+        st.subheader("Runtime models (held-out jobs)")
+        st.dataframe(pd.DataFrame(rows).round(3), width="stretch", hide_index=True)
+        st.caption("A useful model has coverage near 90% AND a small sigma_log / interval width. v3 gives per-job intervals.")
+    cal = BENCH / "risk_calibration.csv"
+    if cal.exists():
+        cdf = pd.read_csv(cal)
+        st.subheader("Is the planner's SLA-risk estimate honest?")
+        if len(cdf):
+            fig = go.Figure()
+            fig.add_scatter(x=[0, 0.3], y=[0, 0.3], mode="lines", line=dict(dash="dash", color="grey"), name="perfect")
+            fig.add_scatter(x=cdf.predicted_risk, y=cdf.observed_violation_rate, mode="markers+text", text=cdf.n,
+                            marker=dict(size=14), name="ASO decisions")
+            fig.update_layout(xaxis_title="Predicted SLA risk", yaxis_title="Observed violation rate", height=380)
+            st.plotly_chart(fig, width="stretch")
+        st.dataframe(cdf.round(4), width="stretch", hide_index=True)
+    s = load_summary()
+    if s is not None:
+        sw = s[(s.scale > 1) & s.policy.str.contains("ASO")]
+        sw = sw[sw.policy.str.contains("SLA limit|proposed|report gate")]
+        sw = sw.groupby("policy")[["carbon_saving_pct", "extra_sla_violation_pct"]].mean().reset_index()
+        if len(sw):
+            st.subheader("SLA-risk limit sweep")
+            fig = px.scatter(sw, x="extra_sla_violation_pct", y="carbon_saving_pct", text="policy")
+            fig.update_traces(textposition="top center", marker_size=12)
+            st.plotly_chart(fig, width="stretch")
 
 # --------------------------------------------------------- Carbon curves
 elif page == "Carbon curves":

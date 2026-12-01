@@ -27,6 +27,22 @@
       "interval_coverage_pct": 93.92857142857143,
       "target_coverage_pct": 90.0,
       "residual_std": 7.508118551156425
+    },
+    "v3": {
+      "train_samples": 840.0,
+      "calibration_samples": 280.0,
+      "test_samples": 280.0,
+      "mae": 4.701769190825807,
+      "r2": 0.04707410051137406,
+      "r2_log": 0.0063267939884066315,
+      "conformal_q_hat": 0.0,
+      "interval_coverage_pct": 100.0,
+      "target_coverage_pct": 90.0,
+      "mean_interval_width_log": 1.791759469228055,
+      "sigma_log": 0.5446077414067036,
+      "pinball_loss": 0.10801416532560607,
+      "residual_std": 8.894284365801214,
+      "smape_percent": 39.33184359352663
     }
   },
   "scale=120": {
@@ -57,6 +73,22 @@
       "interval_coverage_pct": 93.92857142857143,
       "target_coverage_pct": 90.0,
       "residual_std": 900.9742261387702
+    },
+    "v3": {
+      "train_samples": 840.0,
+      "calibration_samples": 280.0,
+      "test_samples": 280.0,
+      "mae": 564.2123028990973,
+      "r2": 0.04707410051137284,
+      "r2_log": 0.006326793988405632,
+      "conformal_q_hat": 0.0,
+      "interval_coverage_pct": 100.0,
+      "target_coverage_pct": 90.0,
+      "mean_interval_width_log": 1.7917594692280545,
+      "sigma_log": 0.5446077414067035,
+      "pinball_loss": 0.10801416532560604,
+      "residual_std": 1067.3141238961457,
+      "smape_percent": 39.33184359352664
     }
   },
   "scale=720": {
@@ -87,6 +119,22 @@
       "interval_coverage_pct": 93.92857142857143,
       "target_coverage_pct": 90.0,
       "residual_std": 5405.84535683263
+    },
+    "v3": {
+      "train_samples": 840.0,
+      "calibration_samples": 280.0,
+      "test_samples": 280.0,
+      "mae": 3385.2738173945872,
+      "r2": 0.047074100511373174,
+      "r2_log": 0.006326793988405521,
+      "conformal_q_hat": 0.0,
+      "interval_coverage_pct": 100.0,
+      "target_coverage_pct": 90.0,
+      "mean_interval_width_log": 1.791759469228056,
+      "sigma_log": 0.544607741406704,
+      "pinball_loss": 0.10801416532560612,
+      "residual_std": 6403.884743376882,
+      "smape_percent": 39.33184359352664
     }
   }
 }

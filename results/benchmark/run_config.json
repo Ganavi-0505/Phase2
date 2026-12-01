@@ -1,0 +1,34 @@
+{
+  "csv_path": "data/borg_traces_data.csv",
+  "synthetic": false,
+  "batch_size": 2000,
+  "jobs": 200,
+  "seeds": 5,
+  "scales": [
+    1.0,
+    120.0,
+    720.0
+  ],
+  "slacks": [
+    "tight",
+    "mixed"
+  ],
+  "modes": [
+    "new",
+    "live"
+  ],
+  "mc": 300,
+  "predictor": "v3",
+  "suite": "core",
+  "profile": "default",
+  "congestion": false,
+  "slots_per_node": 4,
+  "carbon_csv": null,
+  "out": "C:\\Users\\Admin\\Downloads\\Phase_2_Project\\results\\benchmark",
+  "world": {
+    "profile": "default",
+    "congestion": false,
+    "slots_per_node": 4,
+    "carbon_csv": null
+  }
+}
