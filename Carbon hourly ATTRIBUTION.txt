@@ -1,0 +1,4 @@
+Carbon-intensity series from the open dataset of Wiesner et al., 'Let's Wait Awhile: How Temporal Workload Shifting Can Reduce Carbon Emissions in the Cloud', Middleware 2021 (github.com/dos-group/lets-wait-awhile).
+Underlying generation data: ENTSO-E Transparency Platform (Great Britain, Germany) and CAISO (California); carbon intensity derived with IPCC emission factors by the dataset authors.
+carbon_hourly.csv = summer window 2020-06-01 + 14 days (UTC); carbon_hourly_winter.csv = 2020-12-01 + 14 days. Hourly means.
+Mapping (scenario labels, NOT geography): DC_EU = Great Britain, DC_US = California (converted from America/Los_Angeles to UTC), DC_ASIA = Germany.
